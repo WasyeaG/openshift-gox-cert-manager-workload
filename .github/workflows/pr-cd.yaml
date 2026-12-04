@@ -8,4 +8,3 @@ on:
 jobs:
   gitops:
     uses: WasyeaG/openshift-gox-reusable-gitops-workflows/.github/workflows/pr-gitops-workflow.yaml@main
-    secrets: inherit

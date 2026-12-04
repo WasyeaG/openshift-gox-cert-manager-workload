@@ -1,30 +1,25 @@
 # Cert Manager Workload
 
-This repository contains the Cert Manager operator workload used by the reusable GitOps reference architecture.
+This repository demonstrates how the reusable GOX GitOps
+architecture supports OpenShift operator installations.
 
-The repository is intentionally workload-specific. It defines the OpenShift resources required to install the Cert Manager operator through OLM and does not contain reusable workflow or ApplicationSet logic.
-
-## Repository Purpose
-
-This repository owns:
-
-- the Cert Manager workload Helm chart
-- Namespace definition
-- OperatorGroup definition
-- Subscription definition
-- operator-specific configuration values
-- implementation documentation
-
-This repository does not contain:
-
-- reusable GitHub Actions workflows
-- reusable ApplicationSet templates
-- cluster selection logic
-- deployment orchestration logic
+Cert Manager is installed through standard OpenShift Operator
+Lifecycle Manager (OLM) resources rendered by Helm and
+reconciled by Argo CD.
 
 ## Repository Structure
 
 ```text
+.github/workflows/
+├── pr-cd.yaml
+└── push-cd.yaml
+
+applicationset/
+├── values-common.yaml
+├── values-sbx.yaml
+├── values-stg.yaml
+└── values-prd.yaml
+
 charts/
 └── cert-manager/
     ├── Chart.yaml
@@ -34,65 +29,186 @@ charts/
         ├── operatorgroup.yaml
         └── subscription.yaml
 
-docs/
-└── design.md
+README.md
 ```
 
 ## Operator Configuration
 
-The default configuration uses:
+| Parameter | Default |
+|---|---|
+| Namespace | cert-manager-operator |
+| Subscription | openshift-cert-manager-operator |
+| Package | openshift-cert-manager-operator |
+| Channel | stable-v1 |
+| Catalog source | redhat-operators |
+| Catalog namespace | openshift-marketplace |
+| Install plan approval | Automatic |
+
+Operator configuration is parameterized through
+`charts/cert-manager/values.yaml`.
+
+## Operator Installation Model
 
 ```text
-Package: openshift-cert-manager-operator
-Channel: stable-v1
-Catalog source: redhat-operators
-Catalog namespace: openshift-marketplace
-Install plan approval: Automatic
+Helm chart
+    |
+    v
+Namespace + OperatorGroup + Subscription
+    |
+    v
+Operator Lifecycle Manager (OLM)
+    |
+    v
+InstallPlan and ClusterServiceVersion
+    |
+    v
+Cert Manager Operator
 ```
 
-The package and default channel were validated against the OpenShift OperatorHub catalog.
+The chart defines the resources required for OLM to install
+the operator. OLM manages the operator installation and
+upgrades according to the Subscription configuration.
 
-## Rendered Resources
+## Environment Configuration
 
-The Helm chart renders:
+| Environment | Branch | ApplicationSet |
+|---|---|---|
+| Sandbox | sbx | gox-sbx-cert-manager |
+| Staging | stg | gox-stg-cert-manager |
+| Production | main | gox-prd-cert-manager |
 
-1. Namespace
-2. OperatorGroup
-3. Subscription
+Common ApplicationSet configuration is stored in
+`applicationset/values-common.yaml`.
 
-These resources allow OLM to install the Cert Manager operator on the selected OpenShift cluster.
+Environment-specific files define the ApplicationSet name,
+target revision and cluster selector value.
 
-## Validation
+The workload chart currently uses the same default operator
+configuration across all three environments.
 
-Validate the chart:
+## GitOps Integration
+
+This repository consumes two shared repositories:
+
+- [Reusable GitOps Workflows](https://github.com/WasyeaG/openshift-gox-reusable-gitops-workflows)
+- [Reusable ApplicationSet Template](https://github.com/WasyeaG/openshift-gox-applicationset-template)
+
+The workload repository contains thin GitHub Actions callers.
+Environment and revision resolution, chart validation and
+ApplicationSet rendering are handled centrally.
+
+The reusable ApplicationSet selects registered Argo CD clusters
+using the label:
+
+```text
+gox.li9.com/environment
+```
+
+For Sandbox, the selector value is `sbx`.
+
+## Deployment Flow
+
+```text
+Workload repository
+        |
+        v
+Reusable GitHub Actions workflows
+        |
+        v
+Validate and render ApplicationSet
+        |
+        v
+Separate authorized deployment step
+        |
+        v
+Argo CD ApplicationSet
+        |
+        v
+Generated Argo CD Application
+        |
+        v
+Namespace + OperatorGroup + Subscription
+        |
+        v
+OLM installs Cert Manager Operator
+```
+
+Pull request and push workflows validate and render manifests.
+They do not automatically apply the ApplicationSet to a cluster.
+
+Once the ApplicationSet is deployed, Argo CD continuously
+reconciles the workload against its configured Git revision.
+
+## Local Validation
+
+Validate the workload chart:
 
 ```bash
 helm lint charts/cert-manager
 ```
 
-Render the chart:
+Render the workload resources:
 
 ```bash
 helm template cert-manager charts/cert-manager
 ```
 
-The chart has been validated successfully with `helm lint` and `helm template`.
+The expected resources are:
 
-## GitOps Integration
+- Namespace
+- OperatorGroup
+- Subscription
 
-This repository is intended to be consumed by the reusable ApplicationSet template repository.
+## Deployment Verification
 
-The ApplicationSet layer is responsible for:
+After deploying the Sandbox ApplicationSet, verify the
+generated Application:
 
-- selecting the target cluster
-- selecting the workload repository and path
-- selecting the target revision
-- generating the Argo CD Application
+```bash
+oc get applicationset gox-sbx-cert-manager \
+  -n openshift-gitops
 
-This repository defines only the Cert Manager operator workload.
+oc get application cert-manager-gox-sbx \
+  -n openshift-gitops
+```
 
-## Clean-Room Implementation
+Verify the operator installation:
 
-This repository is a new implementation created for the reusable GitOps reference architecture.
+```bash
+oc get subscription -n cert-manager-operator
 
-Existing Li9 implementations may be reviewed conceptually only. No existing workflow, ApplicationSet, Helm template, or repository structure is copied into this repository.
+oc get csv -n cert-manager-operator
+
+oc get pods -n cert-manager-operator
+```
+
+Expected results:
+
+- Argo CD Application is Synced and Healthy.
+- Cert Manager ClusterServiceVersion is Succeeded.
+- Cert Manager operator controller pod is Running.
+
+## Validation Evidence
+
+The Cert Manager workload has been deployed successfully
+through the reusable ApplicationSet architecture on GOX-SBX.
+
+The Sandbox deployment was verified with a Synced and Healthy
+Argo CD Application, a Succeeded Cert Manager CSV and a
+Running operator controller pod.
+
+Staging and Production configurations are provided but
+live deployment validation is not claimed for those environments.
+
+## Design Principles
+
+- One workload Helm chart per repository.
+- Separation of workload configuration and reusable logic.
+- Environment-specific ApplicationSet configuration.
+- Centralized GitOps validation and rendering.
+- Declarative operator installation through OLM.
+- Git as the source of truth.
+- Reusable architecture without workload-specific pipeline logic.
+
+This repository is an independent reference implementation
+created for the GOX GitOps learning path.
