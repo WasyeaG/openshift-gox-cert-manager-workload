@@ -220,6 +220,25 @@ Running operator controller pod.
 Staging and Production configurations are provided but
 live deployment validation is not claimed for those environments.
 
+### Historical Deployment Evidence
+
+The following evidence was retrieved from GOX-SBX
+on December 28, 2026.
+
+Both Cert Manager and ConsoleNotification reported
+Synced and Healthy, with their last recorded
+reconciliation on December 9, 2026.
+
+The Cert Manager operator version 1.21.0 reported
+Succeeded, and its controller pod reported Running.
+
+![Cert Manager Historical Deployment Validation](docs/images/01-cert-manager-historical-validation.png)
+
+This screenshot represents historical deployment
+results rather than current workload health.
+Fresh reconciliation and live deployment validation
+remain pending following cluster certificate recovery.
+
 ## Multi-Workload Reusability
 
 The same GitOps architecture supports two different
